@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>害獣地図</title>
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+  <!-- GA4 -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-WXBP6CPKLP"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+    gtag('config', 'G-WXBP6CPKLP');
+  </script>
+
+  <style>
+    :root {
+      --primary: #1b4332;
+      --accent: #2e7d32;
+      --bear: #c62828;
+      --deer: #ef6c00;
+      --boar: #5d4037;
+      --trace: #1565c0;
+      --glass: rgba(255, 255, 255, 0.94);
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      margin: 0; padding: 0; height: 100%; width: 100%; overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+      color: #1f2937;
+    }
+
+    #map { height: 100%; width: 100%; z-index: 1; }
+
+    /* 上部コントロールバー */
+    .top-bar {
+      position: absolute; top: 10px; left: 10px; right: 10px; z-index: 1000;
+      display: flex; flex-direction: column; gap: 6px; pointer-events: none;
+    }
+
+    .header-row {
+      display: flex; align-items: center; justify-content: space-between;
+      background: rgba(27, 67, 50, 0.94); color: #fff;
+      padding: 8px 12px; border-radius: 10px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.25); pointer-events: auto;
+    }
+
+    .header-title { display: flex; align-items: baseline; gap: 8px; }
+    .header-title h1 { margin: 0; font-size: 1rem; letter-spacing: 0.03em; }
+    .header-sub { font-size: 0.72rem; color: #d8f3dc; }
+
+    .header-actions { display: flex; align-items: center; gap: 6px; }
+    .count-badge {
+      background: rgba(255,255,255,0.2); padding: 2px 8px;
+      border-radius: 999px; font-size: 0.75rem; font-weight: 700; white-space: nowrap;
+    }
+    .icon-btn-sm {
+      background: rgba(255,255,255,0.18); color: #fff; border: none;
+      border-radius: 6px; padding: 4px 8px; font-size: 0.85rem; cursor: pointer;
+    }
+
+    /* フィルター行 */
+    .filter-row {
+      display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px;
+      pointer-events: auto; scrollbar-width: none;
+    }
+    .filter-row::-webkit-scrollbar { display: none; }
+
+    .filter-chip {
+      background: var(--glass); border: 1.5px solid #d1d5db; border-radius: 999px;
+      padding: 5px 11px; font-size: 0.78rem; font-weight: 700; color: #374151;
+      cursor: pointer; white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,0.15);
+    }
+    .filter-chip.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+
+    #demo-banner {
+      display: none; background: rgba(254, 243, 199, 0.96); color: #92400e;
+      border: 1px solid #f59e0b; border-radius: 8px; padding: 6px 10px;
+      font-size: 0.74rem; font-weight: 700; pointer-events: auto;
+    }
+
+    /* 右側フローティングボタン */
+    .map-fab-group {
+      position: absolute; right: 12px; bottom: 84px; z-index: 1000;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .fab-btn {
+      width: 46px; height: 46px; border-radius: 50%; border: none;
+      background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      cursor: pointer; font-size: 1.15rem; color: #333; padding: 0;
+    }
+    .fab-btn .fab-label { font-size: 0.55rem; font-weight: 700; margin-top: -2px; color: #4b5563; }
+    .fab-btn.active { background: #007bff; color: #fff; }
+    .fab-btn.active .fab-label { color: #fff; }
+
+    /* 鮮度凡例 */
+    #legend-box {
+      position: absolute; left: 12px; bottom: 84px; z-index: 1000;
+      background: var(--glass); border-radius: 10px; padding: 8px 10px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.25); font-size: 0.72rem; line-height: 1.55;
+      display: none;
+    }
+    .legend-title { font-weight: 700; margin-bottom: 4px; border-bottom: 1px solid #e5e7eb; padding-bottom: 2px; }
+    .legend-item { display: flex; align-items: center; gap: 6px; }
+    .dot-fresh { width: 10px; height: 10px; border-radius: 50%; background: #c62828; box-shadow: 0 0 0 3px rgba(198,40,40,0.3); }
+    .dot-mid   { width: 10px; height: 10px; border-radius: 50%; background: #ef6c00; }
+    .dot-old   { width: 10px; height: 10px; border-radius: 50%; background: #6b7280; opacity: 0.5; }
+
+    /* 下部投稿ボタン */
+    .post-fab {
+      position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 1000;
+      background: #c62828; color: #fff; border: none; border-radius: 999px;
+      padding: 13px 22px; font-size: 0.94rem; font-weight: 700;
+      box-shadow: 0 4px 12px rgba(198,40,40,0.45); cursor: pointer;
+      display: flex; align-items: center; gap: 8px; white-space: nowrap;
+    }
+    .post-fab:active { transform: translateX(-50%) scale(0.97); }
+
+    /* 鮮度別カスタムピン */
+    .wildlife-marker {
+      display: flex; align-items: center; justify-content: center;
+      border-radius: 50%; border: 2.5px solid #fff;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.35); position: relative;
+    }
+    .wildlife-marker.fresh { width: 38px; height: 38px; font-size: 20px; }
+    .wildlife-marker.fresh::after {
+      content: ""; position: absolute; inset: -6px; border-radius: 50%;
+      border: 3px solid rgba(198,40,40,0.75);
+      animation: pulse-ring 1.8s infinite ease-out; pointer-events: none;
+    }
+    .wildlife-marker.mid { width: 32px; height: 32px; font-size: 17px; }
+    .wildlife-marker.old { width: 28px; height: 28px; font-size: 14px; opacity: 0.52; }
+
+    @keyframes pulse-ring {
+      0% { transform: scale(0.85); opacity: 0.9; }
+      100% { transform: scale(1.65); opacity: 0; }
+    }
+
+    /* 投稿モーダル */
+    .modal-backdrop {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.55);
+      z-index: 2000; align-items: flex-end; justify-content: center;
+    }
+    .modal-sheet {
+      background: #fff; width: 100%; max-width: 520px;
+      border-radius: 16px 16px 0 0; padding: 16px 16px 24px;
+      max-height: 90vh; overflow-y: auto; box-shadow: 0 -4px 20px rgba(0,0,0,0.25);
+    }
+    .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .modal-header h2 { margin: 0; font-size: 1.02rem; color: var(--primary); }
+    .close-btn {
+      background: #f3f4f6; border: none; border-radius: 50%;
+      width: 32px; height: 32px; font-size: 1.05rem; cursor: pointer; color: #4b5563;
+    }
+    .step-label {
+      font-size: 0.82rem; font-weight: 700; color: #374151;
+      margin: 12px 0 6px; display: flex; justify-content: space-between; align-items: center;
+    }
+
+    .target-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .target-btn {
+      border: 2px solid #d1d5db; background: #fff; border-radius: 10px;
+      padding: 10px 4px; text-align: center; cursor: pointer;
+      display: flex; flex-direction: column; align-items: center; gap: 2px;
+    }
+    .target-btn .emoji { font-size: 1.55rem; line-height: 1.1; }
+    .target-btn .label { font-size: 0.78rem; font-weight: 700; }
+    .target-btn.active[data-type="bear"]  { border-color: var(--bear);  background: #ffebee; color: var(--bear); }
+    .target-btn.active[data-type="deer"]  { border-color: var(--deer);  background: #fff3e0; color: var(--deer); }
+    .target-btn.active[data-type="boar"]  { border-color: var(--boar);  background: #efebe9; color: var(--boar); }
+    .target-btn.active[data-type="trace"] { border-color: var(--trace); background: #e3f2fd; color: var(--trace); }
+
+    .tag-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+    .tag-btn {
+      background: #f3f4f6; border: 1.5px solid #d1d5db; border-radius: 999px;
+      padding: 6px 12px; font-size: 0.8rem; color: #374151; cursor: pointer;
+    }
+    .tag-btn.active { background: #e8f5e9; border-color: var(--accent); color: var(--primary); font-weight: 700; }
+
+    .gps-card {
+      background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;
+      padding: 10px 12px; font-size: 0.82rem;
+    }
+    .gps-line { display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px; }
+    .btn-mini {
+      background: #fff; border: 1px solid #94a3b8; border-radius: 6px;
+      padding: 3px 8px; font-size: 0.75rem; cursor: pointer; color: #334155;
+    }
+
+    .notice-text { font-size: 0.74rem; color: #6b7280; margin: 10px 0 12px; line-height: 1.45; }
+    .submit-btn {
+      width: 100%; background: #c62828; color: #fff; border: none;
+      border-radius: 12px; padding: 14px; font-size: 1rem; font-weight: 700; cursor: pointer;
+    }
+    .submit-btn:disabled { background: #9ca3af; cursor: not-allowed; }
+
+    /* ポップアップ */
+    .popup-box { font-size: 0.84rem; line-height: 1.5; min-width: 180px; }
+    .popup-head {
+      font-weight: 700; font-size: 0.95rem; margin-bottom: 4px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .freshness-pill { font-size: 0.7rem; padding: 1px 6px; border-radius: 999px; color: #fff; font-weight: 700; }
+    .popup-tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 5px 0; }
+    .popup-tag { background: #f3f4f6; border: 1px solid #d1d5db; border-radius: 4px; padding: 1px 6px; font-size: 0.74rem; }
+    .popup-meta { font-size: 0.74rem; color: #6b7280; margin-top: 4px; }
+    .popup-map-link { display: inline-block; margin-top: 6px; font-size: 0.78rem; color: #1565c0; font-weight: 700; text-decoration: none; }
+
+    .leaflet-bottom.leaflet-right { margin-bottom: 4px; }
+  </style>
+</head>
+<body>
+
+  <!-- 上部バー -->
+  <div class="top-bar">
+    <div class="header-row">
+      <div class="header-title">
+        <h1>🌲 害獣地図</h1>
+        <span class="header-sub">直近7日間・自動消去</span>
+      </div>
+      <div class="header-actions">
+        <span class="count-badge" id="pin-count">読込中...</span>
+        <button type="button" class="icon-btn-sm" id="reload-btn" title="最新情報を再取得">🔄</button>
+      </div>
+    </div>
+
+    <div class="filter-row">
+      <button type="button" class="filter-chip active" data-filter="all">すべて</button>
+      <button type="button" class="filter-chip" data-filter="bear">🐻 クマ</button>
+      <button type="button" class="filter-chip" data-filter="deer">🦌 シカ</button>
+      <button type="button" class="filter-chip" data-filter="boar">🐗 イノシシ</button>
+      <button type="button" class="filter-chip" data-filter="trace">👣 痕跡</button>
+    </div>
+
+    <div id="demo-banner">
+      💡 テストモード：GASのURLを設定すると全員でリアルタイム共有されます。
+    </div>
+  </div>
+
+  <!-- 地図 -->
+  <div id="map"></div>
+
+  <!-- 鮮度凡例 -->
+  <div id="legend-box">
+    <div class="legend-title">ピンの鮮度（7日で消滅）</div>
+    <div class="legend-item"><span class="dot-fresh"></span>24時間以内（波紋・超警戒）</div>
+    <div class="legend-item"><span class="dot-mid"></span>2〜3日以内（通常・警戒）</div>
+    <div class="legend-item"><span class="dot-old"></span>4〜7日以内（半透明・注意）</div>
+  </div>
+
+  <!-- 右側ボタン群 -->
+  <div class="map-fab-group">
+    <button type="button" class="fab-btn" id="layer-toggle-btn" title="標準地図と航空写真を切替">
+      <span>🛰️</span>
+      <span class="fab-label" id="layer-label">写真</span>
+    </button>
+    <button type="button" class="fab-btn" id="legend-toggle-btn" title="凡例を表示">
+      <span>ℹ️</span>
+      <span class="fab-label">凡例</span>
+    </button>
+    <button type="button" class="fab-btn" id="gps-focus-btn" title="現在地へ移動">
+      <span>📍</span>
+      <span class="fab-label">現在地</span>
+    </button>
+  </div>
+
+  <!-- 下部投稿ボタン -->
+  <button type="button" class="post-fab" id="open-post-btn">
+    <span>🐻</span>
+    <span>目撃・痕跡を投稿（現在地）</span>
+  </button>
+
+  <!-- 投稿モーダル -->
+  <div class="modal-backdrop" id="post-modal">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2>📍 現在地の目撃・痕跡を投稿</h2>
+        <button type="button" class="close-btn" id="close-post-btn">✕</button>
+      </div>
+
+      <div class="step-label">1. 対象を選択</div>
+      <div class="target-grid">
+        <button type="button" class="target-btn active" data-type="bear"><span class="emoji">🐻</span><span class="label">クマ</span></button>
+        <button type="button" class="target-btn" data-type="deer"><span class="emoji">🦌</span><span class="label">シカ</span></button>
+        <button type="button" class="target-btn" data-type="boar"><span class="emoji">🐗</span><span class="label">イノシシ</span></button>
+        <button type="button" class="target-btn" data-type="trace"><span class="emoji">👣</span><span class="label">痕跡</span></button>
+      </div>
+
+      <div class="step-label">
+        <span>2. 状況を選択（任意・複数可）</span>
+        <span style="font-size:0.72rem; color:#6b7280;">最大4つ</span>
+      </div>
+      <div class="tag-grid">
+        <button type="button" class="tag-btn" data-tag="1頭">1頭</button>
+        <button type="button" class="tag-btn" data-tag="親子">親子</button>
+        <button type="button" class="tag-btn" data-tag="群れ">群れ</button>
+        <button type="button" class="tag-btn" data-tag="足跡">足跡</button>
+        <button type="button" class="tag-btn" data-tag="フン">フン</button>
+        <button type="button" class="tag-btn" data-tag="皮剥">皮剥</button>
+        <button type="button" class="tag-btn" data-tag="家近">家近</button>
+        <button type="button" class="tag-btn" data-tag="林道">林道</button>
+      </div>
+
+      <div class="step-label">
+        <span>3. 現在地GPS（自動取得）</span>
+        <button type="button" class="btn-mini" id="retry-gps-btn">再び測る</button>
+      </div>
+      <div class="gps-card">
+        <div class="gps-line"><span>ステータス:</span><strong id="modal-gps-status">測位中...</strong></div>
+        <div class="gps-line"><span>緯度 / 経度:</span><span id="modal-gps-coords" style="font-family:monospace; font-weight:700;">--- , ---</span></div>
+        <div class="gps-line"><span>測位誤差:</span><span id="modal-gps-acc">---</span></div>
+      </div>
+
+      <div class="notice-text">
+        ※匿名で現在地の位置情報のみ公開され、<strong>7日後に自動で消去</strong>されます。安全な場所へ移動してから操作してください。
+      </div>
+
+      <button type="button" class="submit-btn" id="submit-post-btn" disabled>地図へ投稿する</button>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    // =========================================================
+    // ★ GASをウェブアプリとしてデプロイしたURLをここに貼り付けます
+    // =========================================================
+    const GAS_API_URL = "YOUR_GAS_WEB_APP_URL";
+
+    // 連投防止クールダウン（秒）※テスト中だけ 0 にすると連続投稿できます
+    const POST_COOLDOWN_SEC = 180;
+    const EXPIRE_MS = 7 * 24 * 60 * 60 * 1000;
+    const COOLDOWN_KEY = "wildlife_map_last_post_ts";
+
+    const TARGET_META = {
+      bear:  { name: "クマ",     emoji: "🐻", color: "#c62828" },
+      deer:  { name: "シカ",     emoji: "🦌", color: "#ef6c00" },
+      boar:  { name: "イノシシ", emoji: "🐗", color: "#5d4037" },
+      trace: { name: "痕跡",     emoji: "👣", color: "#1565c0" }
+    };
+
+    // 地理院地図（標準地図＋全国最新写真）
+    const gsiStd = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png", {
+      attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル</a>',
+      maxZoom: 18
+    });
+    const gsiPhoto = L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg", {
+      attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル（航空写真）</a>',
+      maxZoom: 18
+    });
+
+    const map = L.map("map", { zoomControl: false, layers: [gsiStd] }).setView([36.064, 136.220], 13);
+
+    let isPhotoMode = false;
+    let userLocationMarker = null;
+    const markersLayer = L.layerGroup().addTo(map);
+
+    let allRecords = [];
+    let activeFilter = "all";
+    let selectedType = "bear";
+    let selectedTags = new Set();
+    let postCoords = null;
+
+    const isDemoMode = !GAS_API_URL || GAS_API_URL === "YOUR_GAS_WEB_APP_URL";
+
+    window.addEventListener("DOMContentLoaded", () => {
+      setupEvents();
+      if (isDemoMode) {
+        document.getElementById("demo-banner").style.display = "block";
+        loadDemoData();
+      } else {
+        fetchRecords();
+      }
+      initLocation();
+    });
+
+    function setupEvents() {
+      // 標準地図 ⇔ 航空写真
+      document.getElementById("layer-toggle-btn").addEventListener("click", () => {
+        const iconSpan = document.querySelector("#layer-toggle-btn span:first-child");
+        const label = document.getElementById("layer-label");
+        if (isPhotoMode) {
+          map.removeLayer(gsiPhoto);
+          map.addLayer(gsiStd);
+          isPhotoMode = false;
+          iconSpan.textContent = "🛰️";
+          label.textContent = "写真";
+        } else {
+          map.removeLayer(gsiStd);
+          map.addLayer(gsiPhoto);
+          isPhotoMode = true;
+          iconSpan.textContent = "🗺️";
+          label.textContent = "標準";
+        }
+      });
+
+      // 凡例トグル
+      document.getElementById("legend-toggle-btn").addEventListener("click", () => {
+        const box = document.getElementById("legend-box");
+        const btn = document.getElementById("legend-toggle-btn");
+        const open = box.style.display === "block";
+        box.style.display = open ? "none" : "block";
+        btn.classList.toggle("active", !open);
+      });
+
+      // 現在地移動・再読込
+      document.getElementById("gps-focus-btn").addEventListener("click", focusUserLocation);
+      document.getElementById("reload-btn").addEventListener("click", () => {
+        isDemoMode ? renderMarkers() : fetchRecords();
+      });
+
+      // 種別フィルター
+      document.querySelectorAll(".filter-chip").forEach(chip => {
+        chip.addEventListener("click", () => {
+          document.querySelectorAll(".filter-chip").forEach(c => c.classList.remove("active"));
+          chip.classList.add("active");
+          activeFilter = chip.dataset.filter;
+          renderMarkers();
+        });
+      });
+
+      // モーダル開閉
+      document.getElementById("open-post-btn").addEventListener("click", openPostModal);
+      document.getElementById("close-post-btn").addEventListener("click", closePostModal);
+      document.getElementById("post-modal").addEventListener("click", (e) => {
+        if (e.target.id === "post-modal") closePostModal();
+      });
+
+      // 対象選択
+      document.querySelectorAll(".target-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(".target-btn").forEach(b => b.classList.remove("active"));
+          btn.classList.add("active");
+          selectedType = btn.dataset.type;
+        });
+      });
+
+      // タグ選択（最大4つ）
+      document.querySelectorAll(".tag-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const tag = btn.dataset.tag;
+          if (selectedTags.has(tag)) {
+            selectedTags.delete(tag);
+            btn.classList.remove("active");
+          } else {
+            if (selectedTags.size >= 4) {
+              alert("状況タグは最大4つまで選択できます。");
+              return;
+            }
+            selectedTags.add(tag);
+            btn.classList.add("active");
+          }
+        });
+      });
+
+      document.getElementById("retry-gps-btn").addEventListener("click", acquirePostGPS);
+      document.getElementById("submit-post-btn").addEventListener("click", submitPost);
+    }
+
+    // 起動時の現在地取得
+    function initLocation() {
+      if (!("geolocation" in navigator)) return;
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          updateUserMarker(lat, lng);
+          map.setView([lat, lng], 14);
+        },
+        () => {},
+        { enableHighAccuracy: false, timeout: 6000, maximumAge: 60000 }
+      );
+    }
+
+    // 現在地ボタン押下時
+    function focusUserLocation() {
+      if (!("geolocation" in navigator)) {
+        alert("お使いの端末では位置情報を利用できません。");
+        return;
+      }
+      const btn = document.getElementById("gps-focus-btn");
+      btn.classList.add("active");
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          updateUserMarker(lat, lng);
+          map.setView([lat, lng], 15);
+          btn.classList.remove("active");
+        },
+        (err) => {
+          alert("現在地を取得できませんでした。位置情報の許可を確認してください。\n(" + err.message + ")");
+          btn.classList.remove("active");
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      );
+    }
+
+    function updateUserMarker(lat, lng) {
+      if (!userLocationMarker) {
+        userLocationMarker = L.circleMarker([lat, lng], {
+          color: "#ffffff", weight: 3, fillColor: "#2563eb", fillOpacity: 1, radius: 8
+        }).addTo(map).bindTooltip("現在地", { direction: "top" });
+      } else {
+        userLocationMarker.setLatLng([lat, lng]);
+      }
+    }
+
+    // デモ用サンプルデータ（GAS URL未設定時のみ）
+    function loadDemoData() {
+      const now = Date.now();
+      const H = 3600 * 1000;
+      allRecords = [
+        { id: "demo1", t: "bear",  lat: 36.068, lng: 136.225, tags: ["親子", "林道"], ts: now - 2 * H },
+        { id: "demo2", t: "boar",  lat: 36.059, lng: 136.215, tags: ["1頭", "家近"], ts: now - 36 * H },
+        { id: "demo3", t: "trace", lat: 36.063, lng: 136.232, tags: ["足跡", "フン"], ts: now - 120 * H }
+      ];
+      renderMarkers();
+    }
+
+    // GASから全データ取得
+    async function fetchRecords() {
+      const badge = document.getElementById("pin-count");
+      badge.textContent = "更新中...";
+      try {
+        const res = await fetch(GAS_API_URL + "?t=" + Date.now());
+        const json = await res.json();
+        if (json.status === "ok" && Array.isArray(json.items)) {
+          allRecords = json.items;
+          renderMarkers();
+        } else {
+          throw new Error(json.message || "データ形式エラー");
+        }
+      } catch (err) {
+        console.error(err);
+        badge.textContent = "取得失敗";
+      }
+    }
+
+    // 経過時間に応じた鮮度クラス・ラベル判定
+    function getFreshness(ts) {
+      const diffMs = Math.max(0, Date.now() - ts);
+      const hours = diffMs / (3600 * 1000);
+      let cls = "old";
+      let badgeColor = "#6b7280";
+      if (hours <= 24) {
+        cls = "fresh";
+        badgeColor = "#c62828";
+      } else if (hours <= 72) {
+        cls = "mid";
+        badgeColor = "#ef6c00";
+      }
+
+      let ago = "";
+      if (hours < 1) {
+        ago = Math.max(1, Math.floor(diffMs / 60000)) + "分前";
+      } else if (hours < 24) {
+        ago = Math.floor(hours) + "時間前";
+      } else {
+        ago = Math.floor(hours / 24) + "日前";
+      }
+      return { cls, badgeColor, ago };
+    }
+
+    // マーカー描画
+    function renderMarkers(openId = null) {
+      markersLayer.clearLayers();
+      const now = Date.now();
+      const valid = allRecords.filter(r => r.ts && (now - r.ts) <= EXPIRE_MS);
+      const filtered = activeFilter === "all" ? valid : valid.filter(r => r.t === activeFilter);
+
+      document.getElementById("pin-count").textContent = `${filtered.length}件`;
+
+      filtered.forEach(rec => {
+        const meta = TARGET_META[rec.t] || TARGET_META.trace;
+        const fresh = getFreshness(rec.ts);
+        const size = fresh.cls === "fresh" ? 38 : (fresh.cls === "mid" ? 32 : 28);
+
+        const icon = L.divIcon({
+          className: "",
+          html: `<div class="wildlife-marker ${fresh.cls}" style="background:${meta.color};">${meta.emoji}</div>`,
+          iconSize: [size, size],
+          iconAnchor: [size / 2, size / 2],
+          popupAnchor: [0, -size / 2]
+        });
+
+        const dateStr = new Date(rec.ts).toLocaleString("ja-JP", {
+          month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit"
+        });
+        const tagsHtml = (rec.tags && rec.tags.length > 0)
+          ? `<div class="popup-tags">${rec.tags.map(t => `<span class="popup-tag">${t}</span>`).join("")}</div>`
+          : "";
+
+        const popupHtml = `
+          <div class="popup-box">
+            <div class="popup-head">
+              <span>${meta.emoji} ${meta.name}</span>
+              <span class="freshness-pill" style="background:${fresh.badgeColor};">${fresh.ago}</span>
+            </div>
+            ${tagsHtml}
+            <div class="popup-meta">日時: ${dateStr}<br>座標: ${rec.lat}, ${rec.lng}</div>
+            <a class="popup-map-link" href="https://www.google.com/maps?q=${rec.lat},${rec.lng}" target="_blank" rel="noopener">
+              📍 Googleマップで開く
+            </a>
+          </div>
+        `;
+
+        const marker = L.marker([rec.lat, rec.lng], {
+          icon: icon,
+          zIndexOffset: fresh.cls === "fresh" ? 300 : (fresh.cls === "mid" ? 150 : 0)
+        }).bindPopup(popupHtml);
+
+        marker.addTo(markersLayer);
+        if (openId && rec.id === openId) {
+          marker.openPopup();
+        }
+      });
+    }
+
+    // 投稿モーダルを開く
+    function openPostModal() {
+      // クールダウンチェック
+      if (POST_COOLDOWN_SEC > 0) {
+        const lastTs = Number(localStorage.getItem(COOLDOWN_KEY) || 0);
+        const remain = Math.ceil((lastTs + POST_COOLDOWN_SEC * 1000 - Date.now()) / 1000);
+        if (remain > 0) {
+          alert(`連続投稿防止のため、あと ${remain} 秒ほどお待ちください。`);
+          return;
+        }
+      }
+      document.getElementById("post-modal").style.display = "flex";
+      acquirePostGPS();
+    }
+
+    function closePostModal() {
+      document.getElementById("post-modal").style.display = "none";
+    }
+
+    // 投稿用の高精度GPS取得
+    function acquirePostGPS() {
+      const statusEl = document.getElementById("modal-gps-status");
+      const coordsEl = document.getElementById("modal-gps-coords");
+      const accEl = document.getElementById("modal-gps-acc");
+      const submitBtn = document.getElementById("submit-post-btn");
+
+      postCoords = null;
+      submitBtn.disabled = true;
+
+      if (!("geolocation" in navigator)) {
+        statusEl.textContent = "GPS非対応端末";
+        statusEl.style.color = "#dc2626";
+        return;
+      }
+
+      statusEl.textContent = "現在地を測位中...";
+      statusEl.style.color = "#d97706";
+
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = Number(pos.coords.latitude.toFixed(5));
+          const lng = Number(pos.coords.longitude.toFixed(5));
+          const acc = Math.round(pos.coords.accuracy);
+          postCoords = { lat, lng, acc };
+
+          statusEl.textContent = "測位完了";
+          statusEl.style.color = "#15803d";
+          coordsEl.textContent = `${lat}, ${lng}`;
+          accEl.textContent = `約 ±${acc} m`;
+          submitBtn.disabled = false;
+          updateUserMarker(lat, lng);
+        },
+        (err) => {
+          statusEl.textContent = "測位失敗（位置情報許可を確認）";
+          statusEl.style.color = "#dc2626";
+          console.warn(err);
+        },
+        { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+      );
+    }
+
+    // 投稿送信
+    async function submitPost() {
+      if (!postCoords) return;
+
+      const submitBtn = document.getElementById("submit-post-btn");
+      submitBtn.disabled = true;
+      submitBtn.textContent = "送信中...";
+
+      const payload = {
+        t: selectedType,
+        lat: postCoords.lat,
+        lng: postCoords.lng,
+        tags: Array.from(selectedTags)
+      };
+
+      try {
+        let savedItem = null;
+
+        if (isDemoMode) {
+          savedItem = { id: "demo_" + Date.now(), ...payload, ts: Date.now() };
+          allRecords.unshift(savedItem);
+        } else {
+          // CORSプリフライト回避のため text/plain で送信
+          const res = await fetch(GAS_API_URL, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify(payload)
+          });
+          const json = await res.json();
+          if (json.status !== "ok" || !json.item) {
+            throw new Error(json.message || "保存に失敗しました");
+          }
+          savedItem = json.item;
+          allRecords.unshift(savedItem);
+        }
+
+        localStorage.setItem(COOLDOWN_KEY, String(Date.now()));
+
+        // タグ選択をリセットしてモーダルを閉じる
+        selectedTags.clear();
+        document.querySelectorAll(".tag-btn").forEach(b => b.classList.remove("active"));
+        closePostModal();
+
+        // フィルターが別種別なら「すべて」へ戻して新ピンへ移動
+        if (activeFilter !== "all" && activeFilter !== savedItem.t) {
+          activeFilter = "all";
+          document.querySelectorAll(".filter-chip").forEach(c => {
+            c.classList.toggle("active", c.dataset.filter === "all");
+          });
+        }
+        renderMarkers(savedItem.id);
+        map.setView([savedItem.lat, savedItem.lng], 15);
+      } catch (err) {
+        alert("投稿に失敗しました。電波状況をご確認のうえ再度お試しください。\n(" + err.message + ")");
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "地図へ投稿する";
+      }
+    }
+  </script>
+</body>
+</html>
